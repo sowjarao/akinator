@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <title>🧠 AI Character Guesser (Ollama)</title>
+    <style>
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            background: linear-gradient(135deg, #0f172a, #020617);
+            color: #e5e7eb;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        .card {
+            background: #020617;
+            width: 460px;
+            padding: 22px;
+            border-radius: 14px;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+            text-align: center;
+            border: 1px solid #1e293b;
+        }
+
+        h1 {
+            font-size: 22px;
+            margin: 0 0 8px 0;
+        }
+
+        .subtitle {
+            font-size: 13px;
+            opacity: 0.85;
+            margin-bottom: 12px;
+        }
+
+        #question {
+            margin: 14px 0;
+            font-size: 17px;
+            min-height: 70px;
+            padding: 12px;
+            background: #0b1220;
+            border-radius: 10px;
+            border: 1px solid #1e293b;
+            text-align: left;
+            white-space: pre-wrap;
+        }
+
+        .buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        button {
+            flex: 1 1 45%;
+            padding: 10px;
+            font-size: 14px;
+            border-radius: 10px;
+            border: none;
+            cursor: pointer;
+            background: #2563eb;
+            color: white;
+            transition: background 0.15s ease, opacity 0.15s ease;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .secondary {
+            background: #475569;
+        }
+
+        .secondary:hover {
+            background: #334155;
+        }
+
+        .start {
+            margin-bottom: 12px;
+            width: 100%;
+            background: #059669;
+            font-size: 16px;
+            padding: 14px;
+        }
+
+        .start:hover {
+            background: #047857;
+        }
+
+        .reset {
+            margin-top: 12px;
+            width: 100%;
+            background: #7c2d12;
+        }
+
+        .reset:hover {
+            background: #9a3412;
+        }
+
+        .footer {
+            margin-top: 10px;
+            font-size: 11px;
+            opacity: 0.65;
+        }
+
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="card">
+        <h1>🧠 AI Character Guesser</h1>
+        <div class="subtitle">Local Ollama • No quotas • Think of a character</div>
+        
+        <!-- Start Game Button (shown initially) -->
+        <button id="startBtn" class="start" onclick="startGame()">🎮 Start Game</button>
+        
+        <!-- Game Content (hidden initially) -->
+        <div id="gameContent" class="hidden">
+            <div id="question">Loading first question...</div>
+            <div class="buttons" id="buttons">
+                <button onclick="sendAnswer('Yes')">Yes</button>
+                <button onclick="sendAnswer('No')">No</button>
+                <button onclick="sendAnswer('Probably')">Probably</button>
+                <button onclick="sendAnswer('Probably Not')">Probably Not</button>
+                <button class="secondary" onclick="sendAnswer(`Don't Know`)">Don't Know</button>
+            </div>
+            <div id="tellAnswerSection" style="display: none; margin-top: 12px;">
+                <input type="text" id="characterName" placeholder="Enter the character name..." style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #1e293b;
+                              background: #0b1220; color: #e5e7eb; font-size: 14px; margin-bottom: 8px;">
+                <button onclick="tellAnswer()" style="width: 100%; background: #059669;">
+                    📝 Tell AI the Answer
+                </button>
+            </div>
+            <button class="reset" onclick="resetGame()">Reset Game</button>
+        </div>
+        
+        <div class="footer" id="footer">Backend: <span id="health">checking...</span></div>
+    </div>
+
+    <script>
+        const API_BASE = ""; // same origin since UI is served by Express
+        let busy = false;
+        let waitingForUser = false;
+        let lastGuessWasWrong = false;
+        let askedToContinue = false;
+        let gameStarted = false;
+
+        function setButtonsEnabled(enabled) {
+            document.querySelectorAll("#buttons button").forEach(b => b.disabled = !enabled);
+        }
+
+        function endGameUI() {
+            setButtonsEnabled(false);
+            document.getElementById("footer").innerHTML =
+                '✅ Game ended. Click <b>Reset Game</b> to play again.';
+        }
+
+        function showTellAnswerSection() {
+            document.getElementById("tellAnswerSection").style.display = "block";
+            document.getElementById("characterName").focus();
+        }
+
+        function hideTellAnswerSection() {
+            document.getElementById("tellAnswerSection").style.display = "none";
+            document.getElementById("characterName").value = "";
+        }
+
+        async function tellAnswer() {
+            const characterName = document.getElementById("characterName").value.trim();
+
+            if (!characterName) {
+                alert("Please enter the character name!");
+                return;
+            }
+
+            console.log(`📝 User revealed answer: ${characterName}`);
+
+            busy = true;
+            setButtonsEnabled(false);
+
+            try {
+                const response = await fetch(`${API_BASE}/ask`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        characterName: characterName
+                    })
+                });
+
+                const data = await response.json();
+                console.log("✅ AI learned:", data);
+
+                document.getElementById("question").innerText = data.message ||
+                    `✅ Thank you! I learned about ${characterName}. Let's play again!`;
+
+                hideTellAnswerSection();
+                endGameUI();
+            } catch (err) {
+                console.error("❌ Error telling answer:", err);
+                alert("Failed to send answer. Please try again.");
+            } finally {
+                busy = false;
+            }
+        }
+
+        async function checkHealth() {
+            try {
+                console.log("🔍 Checking backend health...");
+                const r = await fetch(`${API_BASE}/health`);
+                const data = await r.json();
+                console.log("✅ Health check OK:", data);
+                document.getElementById("health").innerText = `OK (${data.model})`;
+            } catch (err) {
+                console.error("❌ Health check failed:", err);
+                document.getElementById("health").innerText = "backend not reachable";
+            }
+        }
+
+        async function sendAnswer(answer) {
+
+            if (answer === undefined && waitingForUser) {
+                // ❌ Do NOT auto-call /ask again
+                return;
+            }
+
+            if (busy) {
+                console.log("⏳ Already busy, ignoring click");
+                return;
+            }
+
+            console.log(`📤 Sending answer: "${answer || '(initial load)'}"`);
+
+            // ✅ USER PROVIDED INPUT → we are no longer waiting
+            waitingForUser = false;
+
+            busy = true;
+            setButtonsEnabled(false);
+
+            try {
+
+                let payload;
+                if (!gameStarted && answer === undefined) {
+                    payload = {};            // ✅ initial empty start
+                    gameStarted = true;
+                } else if (typeof answer === "string") {
+                    payload = { answer };    // ✅ real user input
+                } else {
+                    busy = false;
+                    return;
+                }
+
+                console.log("📡 Calling /ask with payload:", payload);
+
+                const r = await fetch(`${API_BASE}/ask`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+
+                console.log("📥 Response status:", r.status);
+                const data = await r.json();
+                console.log("📥 Response data:", data);
+
+                document.getElementById("question").innerText = data.message || data.error || "No response";
+
+                // Check if AI made a guess
+                const msg = (data.message || "");
+                const msgLower = msg.toLowerCase();
+
+                // Check if AI asked "Would you like to continue?"
+                if (msgLower.includes("would you like to continue")) {
+                    console.log("🤔 AI asked to continue");
+                    askedToContinue = true;
+                    setButtonsEnabled(true);
+                    return;
+                }
+
+                // If user answered "No" to "Would you like to continue?"
+                if (askedToContinue && answer && answer.toLowerCase() === "no") {
+                    console.log("❌ User doesn't want to continue, showing Tell Answer section");
+                    showTellAnswerSection();
+                    setButtonsEnabled(false);
+                    askedToContinue = false;
+                    lastGuessWasWrong = false;
+                    waitingForUser = false;
+                    gameStarted = false;
+                    return;
+                }
+
+                // If user answered "Yes" to "Would you like to continue?"
+                if (askedToContinue && answer && answer.toLowerCase() === "yes") {
+                    console.log("✅ User wants to continue");
+                    askedToContinue = false;
+                    lastGuessWasWrong = false;
+                    setButtonsEnabled(true);
+                    return;
+                }
+
+                // Check if AI is making a guess
+                if (msg.includes("Was I correct?") || msg.includes("was i correct")) {
+                    console.log("🤔 AI made a guess");
+                    lastGuessWasWrong = true;
+                }
+
+                // End game if backend returns a terminal message
+                if (msgLower.includes("guessed it correctly") ||
+                    msgLower.includes("game already ended") ||
+                    msgLower.includes("thanks for playing")) {
+                    console.log("🏁 Game ended");
+                    hideTellAnswerSection();
+                    endGameUI();
+                } else {
+                    waitingForUser = true;
+                    setButtonsEnabled(true);
+                }
+            } catch (e) {
+                console.error("❌ Error calling /ask:", e);
+                document.getElementById("question").innerText =
+                    "⚠️ Failed to reach backend. Is npm start running?";
+                setButtonsEnabled(true);
+            } finally {
+                busy = false;
+            }
+        }
+
+
+        async function resetGame() {
+            console.log("🔄 Resetting game...");
+            await fetch("/reset", { method: "POST" });
+
+            gameStarted = false;
+            waitingForUser = false;
+            busy = false;
+            askedToContinue = false;
+
+            setButtonsEnabled(false);
+            hideTellAnswerSection();
+
+            // Hide game content, show start button
+            document.getElementById("gameContent").classList.add("hidden");
+            document.getElementById("startBtn").classList.remove("hidden");
+            document.getElementById("startBtn").disabled = false;
+            
+            document.getElementById("footer").innerHTML = 'Backend: <span id="health">OK</span>';
+        }
+
+        async function startGame() {
+            console.log("🎮 startGame() called");
+            console.log("busy:", busy, "gameStarted:", gameStarted);
+            
+            if (busy || gameStarted) {
+                console.log("⚠️ Blocked: busy or gameStarted");
+                return;
+            }
+
+            console.log("✅ Proceeding with game start");
+            
+            // Hide start button, show game content
+            document.getElementById("startBtn").classList.add("hidden");
+            document.getElementById("gameContent").classList.remove("hidden");
+            document.getElementById("question").innerText = "Loading first question...";
+
+            gameStarted = true;
+            waitingForUser = false;
+            busy = true;
+            setButtonsEnabled(false);
+            console.log("📝 State set: gameStarted=true, busy=true, buttons disabled");
+
+            try {
+                console.log("📡 Fetching /ask...");
+                const r = await fetch(`/ask`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ answer: "Start the game." })
+                });
+
+                console.log("📥 Response received, status:", r.status);
+                const data = await r.json();
+                console.log("📦 Data:", data);
+                
+                document.getElementById("question").innerText = data.message || "No response";
+
+                waitingForUser = true;
+                busy = false;
+                console.log("📝 Setting buttons enabled...");
+                setButtonsEnabled(true);
+                console.log("✅ Buttons should be enabled now");
+                
+                // Double-check buttons are actually enabled
+                const buttons = document.querySelectorAll("#buttons button");
+                console.log("🔍 Button states:", Array.from(buttons).map(b => b.disabled));
+            } catch (err) {
+                console.error("❌ Error starting game:", err);
+                document.getElementById("question").innerText = "⚠️ Failed to start game. Check backend.";
+                busy = false;
+                setButtonsEnabled(false);
+            }
+        }
+
+        // On page load, just check health - don't start game
+        window.onload = async () => {
+            console.log("🚀 Page loaded");
+            await checkHealth();
+        };
+
+    </script>
+</body>
+
+</html>

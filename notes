@@ -1,0 +1,31 @@
+Google Gemini
+-------------
+npm install @google/genai express cors
+
+npm install @google/generative-ai
+
+✔️ All required dependencies were installed successfully:
+
+@google/genai
+express
+cors
+
+2. npm install dotenv
+
+Ollama
+-------
+----sharper narrowing questions qwen2.5:7b
+ollama pull qwen2.5:7b
+ollama pull llama3.2
+ollama pull mistral
+ollama serve &
+
+sowjanyas-MacBook-Pro:opt sowjanyarao$ ollama list
+NAME               ID              SIZE      MODIFIED      
+llama3.2:latest    a80c4f17acd5    2.0 GB    2 days ago       
+mistral:latest     6577803aa9a0    4.4 GB    7 months ago     
+granite-code:8b    36c3c3b9683b    4.6 GB    13 months ago 
+
+http://localhost:11434/ - check ollama is running
+curl http://localhost:11434/api/tags - check ollama is running
+
