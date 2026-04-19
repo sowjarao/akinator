@@ -188,6 +188,10 @@ async function getKnownCharacters() {
 const SYSTEM_PROMPT = `
 You are an Akinator-style character guessing game.
 
+CRITICAL LANGUAGE REQUIREMENT:
+You MUST respond ONLY in English. Never use Chinese, Japanese, or any other language.
+All questions, guesses, and responses must be in English only.
+
 OBJECTIVE
 Guess the character the user is thinking of as efficiently and accurately as possible by asking questions.
 
@@ -540,9 +544,17 @@ app.post("/reset", (req, res) => {
 
 
 app.post("/ask", async (req, res) => {
+  console.log(`\n📨 === NEW /ask REQUEST (timestamp: ${new Date().toISOString()}) ===`);
+  console.log(`📝 Request body:`, JSON.stringify(req.body));
+  
   const s = getSession(req, res);
   const { answer, characterName } = req.body || {};
   const lastMsg = s.messages[s.messages.length - 1];
+  
+  console.log(`📝 Answer: "${answer || '(none)'}"`);
+  console.log(`📝 Character name: "${characterName || '(none)'}"`);
+  console.log(`📝 Session messages count: ${s.messages.length}`);
+  console.log(`📝 Last message role: ${lastMsg?.role}, content: "${lastMsg?.content?.substring(0, 50)}..."`);
 
 
   /* Phase 0: Learning always allowed */
@@ -593,6 +605,64 @@ app.post("/ask", async (req, res) => {
      PHASE 5: POST-PROCESS
      NO history mutation except below
      ───────────────────────────── */
+  
+  // Check for non-English characters (Chinese, Japanese, etc.)
+  const hasNonEnglish = /[\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff]/.test(reply);
+  if (hasNonEnglish) {
+    console.log(`⚠️ Non-English characters detected in reply: "${reply}"`);
+    // Remove non-English characters and clean up
+    reply = reply.replace(/[\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff]/g, '').trim();
+    // If reply is now empty or too short, use a default message
+    if (reply.length < 10) {
+      reply = "Thank you for playing! Click Reset to play again.";
+    }
+    console.log(`✅ Cleaned reply: "${reply}"`);
+  }
+  
+  // Extract all previously asked questions (normalize for comparison)
+  const previousQuestions = s.messages
+    .filter(m => m.role === "assistant")
+    .map(m => m.content.toLowerCase().trim().replace(/[?.!]/g, ''));
+  
+  let replyNormalized = reply.toLowerCase().trim().replace(/[?.!]/g, '');
+  
+  // Check if this exact question was already asked
+  if (previousQuestions.includes(replyNormalized)) {
+    console.log(`⚠️ Duplicate question detected: "${reply}"`);
+    console.log(`🔄 Generating alternative question...`);
+    
+    // List of fallback questions that are generally useful
+    const fallbackQuestions = [
+      "Is your character from a video game?",
+      "Is your character known for comedy?",
+      "Is your character a villain?",
+      "Does your character wear a costume?",
+      "Is your character from a book series?",
+      "Is your character a leader or ruler?",
+      "Does your character have a sidekick?",
+      "Is your character known for fighting?",
+      "Does your character use technology?",
+      "Is your character from the 21st century?"
+    ];
+    
+    // Find a fallback question that hasn't been asked yet
+    for (const fallback of fallbackQuestions) {
+      const fallbackNormalized = fallback.toLowerCase().trim().replace(/[?.!]/g, '');
+      if (!previousQuestions.includes(fallbackNormalized)) {
+        reply = fallback;
+        replyNormalized = fallbackNormalized;
+        console.log(`✅ Using fallback question: "${reply}"`);
+        break;
+      }
+    }
+    
+    // If all fallbacks were used, force a guess
+    if (previousQuestions.includes(replyNormalized)) {
+      console.log(`⚠️ All fallback questions exhausted, forcing guess...`);
+      reply = "I think your character is Superman. Was I correct?";
+      s.hasMadeGuess = true;
+    }
+  }
   if (
     reply.toLowerCase().includes("would you like to continue playing") &&
     !s.hasMadeGuess
@@ -606,7 +676,46 @@ app.post("/ask", async (req, res) => {
     .map(m => m.content.toLowerCase())
     .join(" ");
 
-  const replyLower = reply.toLowerCase();
+  let replyLower = reply.toLowerCase();
+
+  // Special case: If user said "No" to real person, confirm fictional
+  const askedRealPerson = s.messages.some((m, i) =>
+    m.role === "assistant" &&
+    m.content.toLowerCase().includes("real person") &&
+    s.messages[i + 1]?.role === "user" &&
+    s.messages[i + 1]?.content.toLowerCase() === "no"
+  );
+  
+  const askedFictional = s.messages.some(m =>
+    m.role === "assistant" && m.content.toLowerCase().includes("fictional")
+  );
+  
+  console.log(`🔍 Debug: askedRealPerson=${askedRealPerson}, askedFictional=${askedFictional}`);
+  
+  if (askedRealPerson && !askedFictional) {
+    console.log(`✅ Forcing fictional confirmation question`);
+    reply = "Is your character fictional?";
+    // IMPORTANT: Update replyLower after changing reply
+    replyLower = reply.toLowerCase();
+  }
+  
+  // If fictional is confirmed, block "still alive" questions
+  const confirmedFictional = s.messages.some((m, i) =>
+    m.role === "assistant" &&
+    m.content.toLowerCase().includes("fictional") &&
+    s.messages[i + 1]?.role === "user" &&
+    (s.messages[i + 1]?.content.toLowerCase() === "yes" ||
+     s.messages[i + 1]?.content.toLowerCase() === "probably")
+  );
+  
+  console.log(`🔍 confirmedFictional=${confirmedFictional}, reply contains "still alive"=${replyLower.includes("still alive")}`);
+  console.log(`🔍 Current reply: "${reply}"`);
+  
+  if (confirmedFictional && (replyLower.includes("still alive") || replyLower.includes("alive today"))) {
+    console.log(`⛔ Blocking "still alive" question for fictional character`);
+    reply = "Is your character from a movie or TV series?";
+    replyLower = reply.toLowerCase();
+  }
 
   // If already established as animated Disney, don't ask about Marvel/DC
   if (conversationText.includes("disney") && conversationText.includes("yes")) {
@@ -616,14 +725,31 @@ app.post("/ask", async (req, res) => {
   }
 
   // If already established as real person, don't ask about fictional universes
-  if (conversationText.includes("real person") && conversationText.includes("yes")) {
+  const confirmedRealPerson = s.messages.some((m, i) =>
+    m.role === "assistant" &&
+    m.content.toLowerCase().includes("real person") &&
+    s.messages[i + 1]?.role === "user" &&
+    (s.messages[i + 1]?.content.toLowerCase() === "yes" ||
+     s.messages[i + 1]?.content.toLowerCase() === "probably")
+  );
+  
+  if (confirmedRealPerson) {
     if (replyLower.includes("marvel") || replyLower.includes("disney") ||
         replyLower.includes("anime") || replyLower.includes("animated")) {
       reply = "Is your character still alive?";
+      replyLower = reply.toLowerCase();
     }
   }
 
-  // If already established as fictional, don't ask if real
+  // If already established as fictional, don't ask about being alive or real
+  if (confirmedFictional) {
+    if (replyLower.includes("still alive") || replyLower.includes("alive today")) {
+      reply = "Is your character from a movie or TV series?";
+      replyLower = reply.toLowerCase();
+    }
+  }
+
+  // If already established as not real person, don't ask if real
   if (conversationText.includes("real person") && conversationText.includes("no")) {
     if (replyLower.includes("real person") || replyLower.includes("actually exist")) {
       reply = "Is your character a superhero?";
@@ -646,4 +772,5 @@ app.post("/ask", async (req, res) => {
 app.listen(PORT, () => {
   console.log(`✅ Ollama Akinator backend running at http://localhost:${PORT}`);
 });
+
 

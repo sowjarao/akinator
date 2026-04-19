@@ -123,10 +123,10 @@
     <div class="card">
         <h1>🧠 AI Character Guesser</h1>
         <div class="subtitle">Local Ollama • No quotas • Think of a character</div>
-        
+
         <!-- Start Game Button (shown initially) -->
         <button id="startBtn" class="start" onclick="startGame()">🎮 Start Game</button>
-        
+
         <!-- Game Content (hidden initially) -->
         <div id="gameContent" class="hidden">
             <div id="question">Loading first question...</div>
@@ -146,7 +146,7 @@
             </div>
             <button class="reset" onclick="resetGame()">Reset Game</button>
         </div>
-        
+
         <div class="footer" id="footer">Backend: <span id="health">checking...</span></div>
     </div>
 
@@ -305,8 +305,7 @@
                     console.log("✅ User wants to continue");
                     askedToContinue = false;
                     lastGuessWasWrong = false;
-                    setButtonsEnabled(true);
-                    return;
+                    // Don't return - let it fall through to enable buttons and wait for next answer
                 }
 
                 // Check if AI is making a guess
@@ -353,21 +352,21 @@
             document.getElementById("gameContent").classList.add("hidden");
             document.getElementById("startBtn").classList.remove("hidden");
             document.getElementById("startBtn").disabled = false;
-            
+
             document.getElementById("footer").innerHTML = 'Backend: <span id="health">OK</span>';
         }
 
         async function startGame() {
             console.log("🎮 startGame() called");
             console.log("busy:", busy, "gameStarted:", gameStarted);
-            
+
             if (busy || gameStarted) {
                 console.log("⚠️ Blocked: busy or gameStarted");
                 return;
             }
 
             console.log("✅ Proceeding with game start");
-            
+
             // Hide start button, show game content
             document.getElementById("startBtn").classList.add("hidden");
             document.getElementById("gameContent").classList.remove("hidden");
@@ -390,7 +389,7 @@
                 console.log("📥 Response received, status:", r.status);
                 const data = await r.json();
                 console.log("📦 Data:", data);
-                
+
                 document.getElementById("question").innerText = data.message || "No response";
 
                 waitingForUser = true;
@@ -398,7 +397,7 @@
                 console.log("📝 Setting buttons enabled...");
                 setButtonsEnabled(true);
                 console.log("✅ Buttons should be enabled now");
-                
+
                 // Double-check buttons are actually enabled
                 const buttons = document.querySelectorAll("#buttons button");
                 console.log("🔍 Button states:", Array.from(buttons).map(b => b.disabled));
